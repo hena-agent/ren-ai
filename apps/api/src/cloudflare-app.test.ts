@@ -19,6 +19,30 @@ import type { MessagingTools } from "./application-tools.ts";
 import { captureGatewayLogs, gatewayFixture } from "../../imsg/test/gateway.test-helper.ts";
 import { captureDiagnostics } from "../test/diagnostics.test-helper.ts";
 
+test("Admin Metrics activity reads route through the ACTIVITY Durable Object", async () => {
+  const idFromName = vi.fn<() => string>(() => "ren-ai-activity");
+  const activityFetch = vi.fn<() => Promise<Response>>(async () => Response.json([]));
+  const app = await createCloudflareApplication(
+    storage,
+    {
+      ...bindings,
+      ACTIVITY: fromPartial({ idFromName, get: () => ({ fetch: activityFetch }) }),
+    },
+    "rules",
+    fetcher,
+  );
+  try {
+    const response = await controls.storeActivity!(
+      new Request("https://activity.test/?from=2026-01-01&to=2026-01-01"),
+    );
+    expect(response.status).toBe(200);
+    expect(idFromName).toHaveBeenCalledWith("ren-ai-activity");
+    expect(activityFetch).toHaveBeenCalledOnce();
+  } finally {
+    await app.close();
+  }
+});
+
 test("invitation availability routes to the authoritative ledger without starting conversation execution", async () => {
   const app = await createCloudflareApplication(storage, bindings, "rules", fetcher);
   try {

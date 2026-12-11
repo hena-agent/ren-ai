@@ -27,6 +27,7 @@ const controls = vi.hoisted(() => ({
   closeStore: vi.fn<() => Promise<void>>(async () => undefined),
   metricsTick: vi.fn<(requestId: string) => Promise<void>>(async () => {}),
   catalogTick: vi.fn<(requestId: string) => Promise<void>>(async () => {}),
+  storeActivity: null as ((request: Request) => Promise<Response>) | null,
   runtime: vi.fn<() => Promise<RuntimeDouble>>(async () => ({
     initialized: true,
     fetch: vi.fn<(request: Request) => Promise<Response>>(async () => new Response("execution")),
@@ -40,7 +41,11 @@ export { controls };
 vi.mock("../src/execution-runtime.ts", () => ({ createExecutionRuntime: controls.runtime }));
 
 vi.mock("../src/application-store.ts", () => ({
-  createApplicationStore: async () => {
+  createApplicationStore: async (
+    _storage: DurableObjectStorage,
+    config: { readonly activity?: (request: Request) => Promise<Response> },
+  ) => {
+    controls.storeActivity = config.activity ?? null;
     if (controls.failStore) throw new Error("registry startup failed");
     return {
       run: async (effect: Effect.Effect<void, Error, SqlClient.SqlClient>) => {
@@ -93,5 +98,6 @@ afterEach(() => {
   controls.closeStore.mockClear();
   controls.metricsTick.mockClear();
   controls.catalogTick.mockClear();
+  controls.storeActivity = null;
   controls.runtime.mockClear();
 });
