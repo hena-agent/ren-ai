@@ -9,7 +9,6 @@ import {
   visitActivity as report,
   visitSource as source,
 } from "../test/metrics-http.test-helper.ts";
-import { discordPost } from "../test/discord.test-helper.ts";
 import { waitlistNotifications } from "./discovery/notifications.ts";
 import { fakeMessages } from "@ren-ai/imsg/testing";
 
@@ -72,7 +71,7 @@ test("activity intake, registration attribution and range reads reject invalid i
   }
 });
 
-test("Metrics read failures remain correlated and a failed Report cannot prevent a later retry", async () => {
+test("Metrics read failures remain correlated", async () => {
   const f = await fixture();
   const diagnostics = captureDiagnostics();
   try {
@@ -82,38 +81,10 @@ test("Metrics read failures remain correlated and a failed Report cannot prevent
     });
     expect(failed.status).toBe(503);
     expect(await failed.json()).toMatchObject({ requestId: failed.headers.get("X-Request-ID") });
-    await f.store.metricsTick("report-failure");
-    expect(f.fetcher).not.toHaveBeenCalled();
-    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 60_001);
     f.activity.mockImplementation(f.browser);
-    f.fetcher.mockResolvedValueOnce(
-      new Response(null, { status: 429, headers: { "Retry-After": "120" } }),
-    );
-    await f.store.metricsTick("report-retry");
-    expect(f.fetcher).toHaveBeenCalledOnce();
-    expect((await f.read()).delivery).toEqual({
-      alerts: "accepting",
-      reports: "rejected",
-      pending: 1,
-    });
-    await f.store.metricsTick("report-cooldown");
-    expect(f.fetcher).toHaveBeenCalledOnce();
-    const now = Date.now();
-    vi.spyOn(Date, "now").mockReturnValue(now + 120_000);
-    await f.store.metricsTick("report-accepted");
-    expect((await f.read()).delivery).toEqual({
-      alerts: "accepting",
-      reports: "accepting",
-      pending: 0,
-    });
-    const { text } = await discordPost(...f.fetcher.mock.calls[1]!);
-    expect(text).toContain("**방문** 0 · 7일 0");
-    expect(text).toContain("**유지율** 1일 — · 7일 — · 30일 —");
-    expect(text).toContain("**관계 종료** 페르소나 0 · 운영자 0 · 사용자 0");
+    expect((await f.read()).totals).toEqual([]);
     const logs = diagnostics.logs.join("\n");
-    expect(logs).toContain("report-failure");
-    expect(logs).toContain("DISCORD_RATE_LIMITED");
-    expect(logs).not.toContain("discord.example");
+    expect(logs).toContain(failed.headers.get("X-Request-ID")!);
   } finally {
     diagnostics.restore();
     await f.close();
@@ -168,10 +139,6 @@ test("system join failures raise a safe Alert even for test handles and clear af
     vi.spyOn(Date, "now").mockReturnValue(now + 3_600_001);
     await f.store.metricsTick("join-alert-clear");
     expect((await f.read()).alerts).toEqual([]);
-    expect(JSON.stringify(f.fetcher.mock.calls)).toContain("joins-failing");
-    expect(JSON.stringify(f.fetcher.mock.calls)).not.toMatch(
-      /821012345678|private-name|private-upstream/,
-    );
     expect(diagnostics.logs.join("\n")).not.toMatch(/821012345678|private-name|private-upstream/);
   } finally {
     diagnostics.restore();
@@ -250,58 +217,7 @@ test("Notification cap Alerts raise on a skipped delivery and clear when the hou
     vi.spyOn(Date, "now").mockReturnValue(now + 3_600_001);
     await f.store.metricsTick("notification-cap-clear");
     expect((await f.read()).alerts).toEqual([]);
-    expect(JSON.stringify(f.fetcher.mock.calls)).not.toMatch(/821010000000|private-name/);
   } finally {
     await f.close();
   }
 });
-
-test("missing Discord configuration stays visible and retains the Report for later delivery", async () => {
-  const f = await fixture({ alerts: undefined, reports: undefined });
-  const diagnostics = captureDiagnostics();
-  try {
-    await f.store.metricsTick("missing-discord");
-    expect((await f.read()).delivery).toEqual({
-      alerts: "unconfigured",
-      reports: "unconfigured",
-      pending: 1,
-    });
-    expect(f.fetcher).not.toHaveBeenCalled();
-    expect(diagnostics.logs.join("\n")).toContain("DISCORD_UNCONFIGURED");
-  } finally {
-    diagnostics.restore();
-    await f.close();
-  }
-});
-
-test.each(["json", "date", "invalid-header", "invalid-body"])(
-  "Discord %s rate-limit responses defer the entire channel",
-  async (kind) => {
-    const f = await fixture();
-    try {
-      const now = Date.now();
-      const retryAfter =
-        kind === "date"
-          ? new Date(now + 120_000).toUTCString()
-          : kind === "invalid-header"
-            ? "invalid"
-            : "120";
-      f.fetcher.mockResolvedValueOnce(
-        new Response(kind === "invalid-body" ? "invalid" : JSON.stringify({ retry_after: 120 }), {
-          status: 429,
-          headers: kind === "json" ? {} : { "Retry-After": retryAfter },
-        }),
-      );
-      await f.store.metricsTick("limited");
-      vi.spyOn(Date, "now").mockReturnValue(now + 119_000);
-      await f.store.metricsTick("cooldown");
-      expect(f.fetcher).toHaveBeenCalledOnce();
-      vi.spyOn(Date, "now").mockReturnValue(now + 121_000);
-      await f.store.metricsTick("accepted");
-      expect((await f.read()).delivery.pending).toBe(0);
-      expect(f.fetcher).toHaveBeenCalledTimes(2);
-    } finally {
-      await f.close();
-    }
-  },
-);

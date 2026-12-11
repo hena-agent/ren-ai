@@ -19,10 +19,6 @@ vi.mock("./database.ts", () => ({
     return controls.failStartup ? Effect.fail(new Error("migration failure")) : Effect.void;
   },
 }));
-vi.mock("./metrics/discord.ts", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("./metrics/discord.ts")>()),
-  configureDiscord: () => Effect.void,
-}));
 vi.mock("./discovery/contacts.ts", () => ({
   contacts: () =>
     Effect.succeed({

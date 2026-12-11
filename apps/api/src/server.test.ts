@@ -53,7 +53,7 @@ test.each(["sent", "failed", "unknown", "delivered"] as const)(
     const network = globalThis.fetch;
     vi.stubGlobal("fetch", (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
       const url = input instanceof Request ? input.url : String(input);
-      return url.includes("siteverify") || url.includes("discord.invalid")
+      return url.includes("siteverify")
         ? Promise.resolve(Response.json({ success: true }))
         : network(input, init);
     });

@@ -31,10 +31,9 @@ const data: Metrics = {
       url: "https://admin.renai.im/waitlist",
     },
   ],
-  delivery: { alerts: "accepting", reports: "rejected", pending: 1 },
 };
 
-test("지표 is authenticated and renders a selected period, comparison, SVG chart and delivery health", async () => {
+test("지표 is authenticated and renders a selected period, comparison, SVG chart and alerts", async () => {
   const f = await fixture();
   const metrics = vi.fn<NonNullable<ManagementClient["metrics"]>>(async () => data);
   const admin = createAdmin(f.store, "test-password", {
@@ -51,7 +50,6 @@ test("지표 is authenticated and renders a selected period, comparison, SVG cha
     "2026-10-26",
     "<svg",
     "등록 저장 실패",
-    "거부됨",
     "https://renai.im/explore?metrics=off",
   ])
     expect(page).toContain(text);
@@ -113,7 +111,6 @@ test("the selected breakdown, persona outcomes, cohort Retention and cost includ
       { day: "2026-10-26", cost: 0, conversations: 0 },
     ],
     previousCost: [{ day: "2026-10-25", cost: 0.4, conversations: 1 }],
-    delivery: { alerts: "unconfigured", reports: "accepting", pending: 0 },
   };
   const admin = createAdmin(f.store, "test-password", {
     management: fromPartial<ManagementClient>({ metrics: async () => current }),
@@ -130,7 +127,6 @@ test("the selected breakdown, persona outcomes, cohort Retention and cost includ
     "1.2000",
     "0.4000",
     "0.6000",
-    "미설정",
     "첫 인사 날짜별 유지율",
     "현재 / 이전",
   ])

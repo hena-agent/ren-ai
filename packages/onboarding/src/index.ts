@@ -8,7 +8,6 @@ export {
   MetricTotal,
   MetricsQuery,
   Metrics,
-  WebhookState,
   koreaDay,
 } from "./metrics.ts";
 export { MobileNumber } from "./shapes.ts";

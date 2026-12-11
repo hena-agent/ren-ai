@@ -4,7 +4,6 @@ import { MetricsQuery, type Metrics, MetricTotal } from "@ren-ai/onboarding";
 import { previousPeriod, readTotals } from "./totals.ts";
 import { authorize } from "@ren-ai/transport/server";
 import type { ApplicationStore } from "../application-store.ts";
-import { discordState, type Webhooks } from "./discord.ts";
 import { contactCause, contactLog } from "../discovery/diagnostics.ts";
 
 const totals = (q: MetricsQuery) =>
@@ -13,7 +12,7 @@ const totals = (q: MetricsQuery) =>
     return q.breakdown && q.breakdown !== "total" ? [...rows, ...(yield* readTotals(q))] : rows;
   });
 
-const metricsRead = (query: MetricsQuery, webhooks: Webhooks) =>
+const metricsRead = (query: MetricsQuery) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     const previous = previousPeriod(query);
@@ -40,17 +39,15 @@ const metricsRead = (query: MetricsQuery, webhooks: Webhooks) =>
       cost: yield* costs(query),
       previousCost: yield* costs(previous),
       alerts,
-      delivery: yield* discordState(webhooks),
     } satisfies Metrics;
   });
 
-export const loadMetrics = async (
+const loadMetrics = async (
   query: MetricsQuery,
   run: ApplicationStore["run"],
-  webhooks: Webhooks,
   activity?: (request: Request) => Promise<Response>,
 ) => {
-  const result = await run(metricsRead(query, webhooks));
+  const result = await run(metricsRead(query));
   if (activity) {
     const browser = async (q: MetricsQuery, includeTotals = false) => {
       const response = await activity(
@@ -86,7 +83,6 @@ export const loadMetrics = async (
 export const metricsHandler = (
   run: ApplicationStore["run"],
   token: string,
-  webhooks: Webhooks,
   activity?: (request: Request) => Promise<Response>,
 ) => {
   if (!token) return async () => new Response(null, { status: 401 });
@@ -110,7 +106,7 @@ export const metricsHandler = (
       });
       return new Response(null, { status: 400 });
     }
-    const result = await loadMetrics(query, run, webhooks, activity);
+    const result = await loadMetrics(query, run, activity);
     return Response.json(result, { headers: { "Cache-Control": "no-store" } });
   }, token);
 };

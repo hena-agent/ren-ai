@@ -70,8 +70,6 @@ const openWorker = async (
             },
             PERSONA_CATALOG_URL: textBinding(catalogUrl),
             ...(secrets && {
-              DISCORD_ALERT_WEBHOOK_URL: textBinding("https://discord.example/alerts"),
-              DISCORD_REPORT_WEBHOOK_URL: textBinding("https://discord.example/reports"),
               TOKEN_CATALOG: textBinding("catalog-secret"),
               TURNSTILE_SECRET: textBinding("turnstile-secret"),
               TOKEN_MANAGEMENT: textBinding("management-secret"),

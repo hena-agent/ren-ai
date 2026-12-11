@@ -17,8 +17,6 @@ export interface CloudflareBindings {
   readonly PERSONA_MODEL?: string;
   readonly OPENCODE_DIRECTORY?: string;
   readonly BOOTSTRAP_ONLY?: string;
-  readonly DISCORD_ALERT_WEBHOOK_URL?: string;
-  readonly DISCORD_REPORT_WEBHOOK_URL?: string;
   readonly CODEX_IMAGE_API_KEY?: string;
   readonly CONVERSATION_PHOTOS?: R2Bucket;
 }

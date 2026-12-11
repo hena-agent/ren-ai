@@ -82,35 +82,21 @@ imsg protocol.
 
 ### Metrics rollout
 
-Before deploying Metrics, set the Worker secrets `DISCORD_ALERT_WEBHOOK_URL`
-(the existing operations channel) and `DISCORD_REPORT_WEBHOOK_URL` (the `#metrics`
-channel). Remove the obsolete `DISCORD_WEBHOOK_URL` secret. Keep webhook values
-out of command arguments, logs and Git. Deploy the API before Discovery and Admin;
-the new registration Source and Visit country fields are optional.
+Metrics have no external notification destination or webhook secret. Deploy the API
+before Discovery and Admin; the new registration Source and Visit country fields are
+optional.
 
 The Worker migration adds the separate `DiscoveryActivity` Durable Object and its
 rate-limit binding. Public activity never routes through the Conversation object.
 Admin's authenticated `/metrics` page reads live Korea-time totals, comparisons,
-personas, cost and Discord delivery state. Its device opt-out link suppresses
+personas, cost and operational Alerts. Its device opt-out link suppresses
 Discovery reporting persistently in that browser.
 
-Verify `/health` reports `discordAlerts` and `discordReports` as `accepting`, along
-with the expected service and full artifact revision. Missing webhook configuration
-or rejected delivery degrades health. Delivery state and pending messages survive
-actor replacement. A Report is due at 00:00 KST for the day that just ended,
-including all-zero days; missed days are queued on later wakes. Delivery honours
-channel and global cooldowns, including `Retry-After` and Discord's JSON
-`retry_after`. Check the next Report in `#metrics` and correlate any failure with
-`metrics.task` or `discord.delivery` request IDs.
-
-Alerts and Reports post as Discord Components V2 cards (`with_components=true`)
-named `RenAI 알림` and `RenAI 지표`, with the icon at
-`https://renai.im/apple-touch-icon.png`. A raised Alert has a red bar, its title,
-a safe detail and a link button to the relevant Admin page; its clearance has a
-green bar and says how long it lasted. The outbox stores each complete request
-body, so a retry posts exactly what was queued; Discord answers a malformed card
-with 400, which leaves it pending and degrades health. After deploying a change to
-either card, confirm that the next Alert and Report render on desktop and phone.
+Operational Alerts are durable Admin records. The health monitor reports only
+changed alert states to the authenticated `POST /management/alerts`, and the
+Admin page keeps showing each raised Alert with its safe detail and management
+link until it clears. Missing application state or a failed alert write degrades
+the corresponding operation without sending a message elsewhere.
 
 History begins at deployment. Removing a person retains anonymous Metrics and
 usage; marking a live handle as a test handle subtracts its owned contributions.
@@ -149,8 +135,8 @@ sending a message. After a failed check, the next probe follows in 20 seconds; t
 consecutive failures raise `messaging-unavailable`. A successful check clears it and
 restores the two-minute interval. The monitor persists its schedule, failure count and
 last reported states, and reports only changed alerts to the application's
-authenticated `POST /management/alerts`, which commits each change with its Discord
-message. Each application actor ensures the monitor's schedule once. Public `/health`
+authenticated `POST /management/alerts`, which commits each change for the Admin
+page. Each application actor ensures the monitor's schedule once. Public `/health`
 independently probes with a five-second deadline and reports
 `messaging: ready|unavailable`; it never waits for the alert threshold.
 
@@ -174,7 +160,7 @@ lanes behind it. Failed startup releases partially acquired resources and can
 resume in the same actor.
 
 The alarm follows persisted deadlines only; with nothing scheduled the application
-has no alarm. Store work (Discord delivery, metrics reports, registration limits)
+has no alarm. Store work (metric-alert expiry, registration limits)
 runs without starting conversation execution, and never waits behind execution's
 failure backoff. Execution starts only when its own work is due, and a store wake
 during that backoff keeps the pending execution work. Maintenance scans (failed-turn
@@ -511,7 +497,7 @@ The Mac messaging service is a separate package with its own [runbook](../../ims
 
 OpenCode's shared client allows up to 30 seconds for response headers and another 30 seconds to decode a finite response body, including native session-folder RPCs. HTTP `session.wait` calls also have a 30-second response-header deadline; expiring a waiter does not interrupt the native Conversation or repeat its model work. Established OpenCode event streams remain open until their scope is cancelled.
 
-The shared Messages client bounds each finite RPC at 30 seconds, including response consumption. Its long-lived `follow` stream retains its scoped lifetime. Executor health and Discord delivery each have a 10-second deadline; cancellation aborts the underlying fetch, and unused webhook response bodies are cancelled. Existing shorter operation deadlines still apply.
+The shared Messages client bounds each finite RPC at 30 seconds, including response consumption. Its long-lived `follow` stream retains its scoped lifetime. Executor health has a 10-second deadline; cancellation aborts the underlying fetch. Existing shorter operation deadlines still apply.
 
 A deadline does not prove that a mutation failed before submission. Timed-out sends retain the durable uncertain-send fence and require status reconciliation; the transport does not automatically resend. These per-call limits do not bound an entire alarm's work: the alarm budget and persisted resumption are tracked separately in R03 of [the remediation record](../../../docs/specs/preopen-remediation.md).
 
@@ -535,7 +521,7 @@ do not resend any earlier successful or uncertain messages.
 1. Stage the tested Worker and fresh plugin bundles using the session-folder installation procedure above. Preserve the existing plugin volume and export state during the planned pause. api-msg's CI artifact contains its observer; its protected `APPLICATION_API_URL` defaults to `https://api.renai.im` and uses the existing `TOKEN_MANAGEMENT`. Set it explicitly for staging/local operation. Its private environment is not changed by the automatic updater.
 2. Put the application in `BOOTSTRAP_ONLY=true`, interrupt/drain active OpenCode execution, and record uncertain sends. Keep Messages receiving. Install the fresh plugin location and recreate OpenCode with that location; retain the writable persona/Sandbox volumes and current State/Memory.
 3. Deploy the matching Worker in bootstrap mode, then enable execution. Confirm the installed api-msg revision matches its artifact. Its wake requests may retry while the Worker is paused. Send one authenticated `POST /management/intake/wake` after enabling execution to initialize/catch up intake promptly; a new empty application must establish its initial bookmark before accepting live Conversations.
-4. With a marked test Handle, verify multi-bubble replies, interruption between bubbles without repeating completed sends, burst replies, an interrupted local wait, an edit across a Worker restart, incoming messages received during the pause, scheduled first contact/follow-up, and failed-turn recovery. Confirm an idle application has no alarm (only persisted deadlines such as the daily Report remain), Catalog reads/folder writes do not repeat on actor replacement, and the `HealthMonitor` alarm is at most two minutes away.
+4. With a marked test Handle, verify multi-bubble replies, interruption between bubbles without repeating completed sends, burst replies, an interrupted local wait, an edit across a Worker restart, incoming messages received during the pause, scheduled first contact/follow-up, and failed-turn recovery. Confirm an idle application has no alarm (only persisted deadlines such as metric-alert expiry remain), Catalog reads/folder writes do not repeat on actor replacement, and the `HealthMonitor` alarm is at most two minutes away.
 5. Check public `/health` identity, exact artifact revision and readiness for api-app, api-msg and imsg. A published artifact or a degraded Worker-only smoke check is not an end-to-end rollout. For rollback, pause first and restore the matching Worker/plugin pair after reconciling send records.
 
 Cloudflare owns all application state. The Mac observer has no application database; on restart it fetches the authoritative bookmark/edit window and resumes observation. A 202 wake response means the wake was scheduled, not that a message was delivered or a persona replied.

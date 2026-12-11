@@ -57,7 +57,7 @@ test("removal erases pending text, edits and recovery metadata before unavailabl
       expect(yield* sql`SELECT name FROM application_checkpoint`).toEqual([
         { name: `replay:${sibling.sessionID}` },
       ]);
-      expect(yield* sql`SELECT name FROM application_work WHERE name != 'metrics-report'`).toEqual([
+      expect(yield* sql`SELECT name FROM application_work`).toEqual([
         { name: `turn:${sibling.sessionID}` },
       ]);
       for (const table of ["usage_turn", "usage_entry"])

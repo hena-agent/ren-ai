@@ -33,36 +33,10 @@ export async function metricsBudget(storage: DurableObjectStorage, store: Applic
         day,
       )
       .toArray();
-    const queue = (size: number) => {
-      storage.sql.exec(
-        `WITH RECURSIVE messages(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM messages WHERE n < ?)
-        INSERT INTO discord_outbox(id, channel, body, due) SELECT 'budget-' || n, 'alerts', '{"content":"budget"}', 0 FROM messages`,
-        size,
-      );
-      storage.sql.exec("UPDATE discord_delivery SET pending = ? WHERE channel = 'alerts'", size);
-    };
-    queue(4);
-    meter.reset();
-    await store.metricsTick("small-discord-backlog");
-    const smallQueue = meter.totals();
-    queue(10_000);
-    meter.reset();
-    await store.metricsTick("large-discord-backlog");
-    const largeQueue = meter.totals();
-    const queuePlan = storage.sql
-      .exec<{ detail: string }>(
-        "EXPLAIN QUERY PLAN SELECT id, channel, body, attempts, due FROM discord_outbox WHERE channel = ? AND due <= ? ORDER BY due, id LIMIT 4",
-        "alerts",
-        Date.now(),
-      )
-      .toArray();
     return {
       idle,
       small,
       large,
-      smallQueue,
-      largeQueue,
-      queuePlan,
       statuses: [before.status, after.status],
       plan,
     };

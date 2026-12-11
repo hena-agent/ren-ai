@@ -27,15 +27,7 @@ export interface ServerConfig {
   readonly bootstrapOnly?: boolean;
   readonly messaging: { readonly url: string; readonly token: string };
   readonly opencode: RemoteConfig;
-  readonly secrets: Readonly<
-    Record<
-      | "TURNSTILE_SECRET"
-      | "APPLICATION_TOKEN"
-      | "DISCORD_ALERT_WEBHOOK_URL"
-      | "DISCORD_REPORT_WEBHOOK_URL",
-      string
-    >
-  >;
+  readonly secrets: Readonly<Record<"TURNSTILE_SECRET" | "APPLICATION_TOKEN", string>>;
 }
 
 const starting = () => Promise.resolve(new Response("Starting", { status: 503 }));
@@ -62,10 +54,6 @@ export const composeServer = (config: ServerConfig) =>
     const metricsWeb = metricsHandler(
       (effect) => Effect.runPromise(effect.pipe(Effect.provideService(SqlClient.SqlClient, sql))),
       config.managementToken,
-      {
-        alerts: config.secrets.DISCORD_ALERT_WEBHOOK_URL,
-        reports: config.secrets.DISCORD_REPORT_WEBHOOK_URL,
-      },
     );
     const publicWeb = (request: Request) => {
       const path = new URL(request.url).pathname;

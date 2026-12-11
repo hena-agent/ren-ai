@@ -1,12 +1,14 @@
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { counterSchema } from "./totals.ts";
-import { discordSchema } from "./discord.ts";
 
 export const metricsSchema = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
+  yield* sql`CREATE TABLE IF NOT EXISTS application_alert (name TEXT PRIMARY KEY)`;
+  yield* sql`ALTER TABLE application_alert ADD COLUMN raised_at INTEGER NOT NULL DEFAULT 0`;
+  yield* sql`ALTER TABLE application_alert ADD COLUMN detail TEXT NOT NULL DEFAULT '운영 상태를 확인해 주세요.'`;
+  yield* sql`ALTER TABLE application_alert ADD COLUMN url TEXT NOT NULL DEFAULT 'https://admin.renai.im/conversations'`;
   yield* counterSchema;
-  yield* discordSchema;
   yield* sql`ALTER TABLE discovery_registration ADD COLUMN metric_source TEXT NOT NULL DEFAULT 'unknown'`;
   yield* sql`ALTER TABLE discovery_registration ADD COLUMN metric_country TEXT NOT NULL DEFAULT 'unknown'`;
   yield* sql`ALTER TABLE discovery_registration ADD COLUMN metric_joining TEXT NOT NULL DEFAULT 'unknown'`;

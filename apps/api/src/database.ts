@@ -9,7 +9,6 @@ import { browseSchema } from "./personas/browse-schema.ts";
 import { photoSchema } from "./photos/schema.ts";
 import { invitationSchema } from "./discovery/invitation-schema.ts";
 import { metricsSchema } from "./metrics/schema.ts";
-import { discordCardsSchema } from "./metrics/discord.ts";
 
 export const migrate = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -320,11 +319,16 @@ export const migrate = Effect.gen(function* () {
       "054_conversation_photos": photoSchema,
       "055_metrics": metricsSchema,
       "056_invitations": invitationSchema,
-      "057_discord_cards": discordCardsSchema,
       // Reload once so the served snapshot's browse revision is pinned instead of timing out.
       "058_served_public_catalog": sql`UPDATE public_catalog SET payload = NULL WHERE id = 1`,
       "059_contact_visibility": sql`ALTER TABLE discovery_registration ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0 CHECK(hidden IN (0, 1))`,
       "060_imessage_reason": sql`ALTER TABLE discovery_registration ADD COLUMN imessage_reason TEXT`,
+      "061_remove_discord_notifications": Effect.gen(function* () {
+        yield* sql`DROP TABLE IF EXISTS discord_outbox`;
+        yield* sql`DROP TABLE IF EXISTS discord_delivery`;
+        yield* sql`DROP TABLE IF EXISTS metrics_report`;
+        yield* sql`DELETE FROM application_work WHERE name IN ('discord', 'metrics-report')`;
+      }),
     }),
   );
 });

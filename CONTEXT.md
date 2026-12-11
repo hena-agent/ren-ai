@@ -229,13 +229,9 @@ _Avoid_: online user, unique visitor
 The share of a Greeting-day group whose Users sent a message at least 1, 7 or 30 days after the Greeting day. Each threshold counts once per Conversation.
 _Avoid_: exact-day activity, return Visit
 
-**Report**:
-The daily Korean summary of Metrics, compared with the preceding day and week, delivered to the Operator's Metrics channel.
-_Avoid_: Alert, Notification
-
 **Alert**:
-A raised operational condition needing the Operator's attention, with a safe detail and management link. It remains distinct from a Report and from Notifications sent to Users.
-_Avoid_: Notification, event, Report
+A raised operational condition needing the Operator's attention, with a safe detail and management link, shown in Admin. It remains distinct from Notifications sent to Users.
+_Avoid_: Notification, event, metrics report
 
 ### Enforcement
 

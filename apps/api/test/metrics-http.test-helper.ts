@@ -18,7 +18,6 @@ import { makeOperator } from "../src/operator/operator.ts";
 import { operatorHandler } from "../src/operator/api.ts";
 import { outbox } from "../src/outbox/outbox.ts";
 import { authenticatedOperator } from "./operator-http.test-helper.ts";
-import type { Webhooks } from "../src/metrics/discord.ts";
 import {
   scheduledApplicationWork,
   finishApplicationWork,
@@ -55,14 +54,7 @@ vi.mock("@effect/sql-sqlite-do", () => ({
   },
 }));
 
-export async function metricsFixture(
-  webhooks: Webhooks = {
-    alerts: "https://discord.example/alerts",
-    reports: "https://discord.example/reports",
-  },
-  managementToken = "test",
-  network: "injected" | "global" = "injected",
-) {
+export async function metricsFixture(managementToken = "test") {
   const root = await mkdtemp(join(tmpdir(), "metrics-http-"));
   const storage = fromPartial<DurableObjectStorage>({});
   const browserStorage = fromPartial<DurableObjectStorage>({});
@@ -70,7 +62,6 @@ export async function metricsFixture(
   paths.set(browserStorage, join(root, "activity.sqlite"));
   const browser = activityHandler(browserStorage);
   const activity = vi.fn<(request: Request) => Promise<Response>>(browser);
-  const fetcher = vi.fn<typeof fetch>(async () => Response.json({ id: "accepted" }));
   const catalog = vi.fn<
     () => Promise<{ id: string; name: string; bio: string; imageUrl: string }[]>
   >(async () => [{ id: "sora", name: "Sora", bio: "Public", imageUrl: "" }]);
@@ -79,8 +70,6 @@ export async function metricsFixture(
     turnstileSecret: "test",
     managementToken,
     activity,
-    ...(network === "injected" && { fetcher }),
-    webhooks,
     httpClient: HttpClient.make((request) =>
       Effect.succeed(HttpClientResponse.fromWeb(request, Response.json({ success: true }))),
     ),
@@ -181,7 +170,6 @@ export async function metricsFixture(
     fake,
     activity,
     browser,
-    fetcher,
     catalog,
     day,
     close: async () => {

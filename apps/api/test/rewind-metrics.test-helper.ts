@@ -22,9 +22,6 @@ export const rewindMetrics = Effect.gen(function* () {
     "metric_receipt",
     "metric_join_failure",
     "metric_epoch",
-    "discord_outbox",
-    "discord_delivery",
-    "metrics_report",
   ])
     yield* sql`DROP TABLE ${sql(table)}`;
   for (const [table, columns] of [
@@ -38,6 +35,5 @@ export const rewindMetrics = Effect.gen(function* () {
     ["usage_entry", ["metric_excluded"]],
   ] as const)
     for (const column of columns) yield* sql`ALTER TABLE ${sql(table)} DROP COLUMN ${sql(column)}`;
-  yield* sql`DELETE FROM application_work WHERE name = 'metrics-report'`;
   yield* sql`DELETE FROM effect_sql_migrations WHERE migration_id >= 55`;
 });

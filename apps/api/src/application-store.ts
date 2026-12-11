@@ -12,8 +12,7 @@ import { authorize } from "@ren-ai/transport/server";
 import { conversationStatus } from "./conversations/status.ts";
 import { conversationRecords, requestOperatorEnding } from "./conversations/http.ts";
 import { usageQueries } from "./usage/query.ts";
-import { loadMetrics, metricsHandler } from "./metrics/query.ts";
-import { configureDiscord, type Webhooks } from "./metrics/discord.ts";
+import { metricsHandler } from "./metrics/query.ts";
 import { metricsTasks } from "./metrics/tasks.ts";
 import { runWorkLanes, withWorkBudget, WorkLaneFailure } from "./work-budget.ts";
 
@@ -23,8 +22,6 @@ export interface ApplicationStoreConfig {
   readonly managementToken: string;
   readonly httpClient: HttpClient.HttpClient;
   readonly activity?: (request: Request) => Promise<Response>;
-  readonly webhooks?: Webhooks;
-  readonly fetcher?: typeof fetch;
 }
 
 export interface ApplicationStore {
@@ -61,9 +58,7 @@ export const createApplicationStore = async (
       }),
     );
     const management = contactManagement(contactsStore, config.managementToken);
-    const webhooks = config.webhooks ?? { alerts: undefined, reports: undefined };
-    await run(configureDiscord(webhooks));
-    const metrics = metricsHandler(run, config.managementToken, webhooks, config.activity);
+    const metrics = metricsHandler(run, config.managementToken, config.activity);
     const statusStore = await run(conversationStatus(config.catalog));
     const usage = await run(usageQueries);
     const records = conversationRecords(statusStore, (effect) => Effect.runPromise(effect), usage);
@@ -93,15 +88,7 @@ export const createApplicationStore = async (
             requestId,
           ),
         ),
-      metricsTick: (requestId) =>
-        run(
-          metricsTasks(
-            (query) => loadMetrics(query, run, webhooks, config.activity),
-            webhooks,
-            config.fetcher ?? fetch,
-            requestId,
-          ),
-        ),
+      metricsTick: (requestId) => run(metricsTasks(requestId)),
       handler: (request) => {
         const path = new URL(request.url).pathname;
         if (path === "/management/metrics") return metrics(request);

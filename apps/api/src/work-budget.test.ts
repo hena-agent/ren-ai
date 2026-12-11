@@ -43,7 +43,6 @@ test("alarm admission limits are scoped and persist one deferred wake without ca
       );
       expect(results.filter(Boolean)).toHaveLength(40);
       expect(yield* sql`SELECT name, generation FROM application_work`).toEqual([
-        { name: "metrics-report", generation: 0 },
         { name: "execution", generation: 0 },
       ]);
       expect(yield* claimWork).toBe(true);
@@ -335,13 +334,13 @@ test("nested failure backoff belongs to its lane and cannot hold store work or n
           ["lane:execution.cursor:turns", 30_000],
           ["lane:alarm.cursor:notifications", 40_000],
           ["notifications", 0],
-          ["discord", 20_000],
+          ["metric-alerts", 20_000],
           ["intake", 0],
         ] as const)
           yield* scheduleWork(name, due);
         expect(yield* scheduledApplicationWork).toHaveLength(5);
         expect(yield* nextApplicationWake).toBe(20_000);
-        yield* sql`DELETE FROM application_work WHERE name = 'discord'`;
+        yield* sql`DELETE FROM application_work WHERE name = 'metric-alerts'`;
         expect(yield* nextApplicationWake).toBe(40_000);
         yield* sql`DELETE FROM application_work WHERE name = 'lane:alarm.cursor:notifications'`;
         expect(yield* nextApplicationWake).toBe(1);

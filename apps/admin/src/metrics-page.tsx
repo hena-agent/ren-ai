@@ -40,7 +40,6 @@ const rate = (numerator: number, denominator: number) =>
   denominator ? `${((100 * numerator) / denominator).toFixed(1)}%` : "—";
 const change = (now: number, before: number) =>
   `${now - before >= 0 ? "+" : ""}${now - before} (${rate(now - before, before)})`;
-const stateLabels = { unconfigured: "미설정", accepting: "수신 중", rejected: "거부됨" };
 const comparison = (now: number, before: number) => `${now} / ${before}`;
 const previousDay = (metrics: Metrics, day: string) =>
   new Date(Date.parse(day) - (Date.parse(metrics.from) - Date.parse(metrics.previousFrom)))
@@ -352,11 +351,7 @@ export function MetricsPage({ metrics, query }: { metrics?: Metrics; query: Metr
               })}
             </tbody>
           </table>
-          <h2>운영 알림 · Discord</h2>
-          <p>
-            알림: {stateLabels[metrics.delivery.alerts]} · 보고서:{" "}
-            {stateLabels[metrics.delivery.reports]} · 전송 대기 {metrics.delivery.pending}건
-          </p>
+          <h2>운영 알림</h2>
           <ul>
             {metrics.alerts.map((alert) => (
               <li key={alert.name}>

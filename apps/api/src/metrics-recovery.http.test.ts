@@ -9,73 +9,6 @@ import { migrate } from "./database.ts";
 
 afterEach(() => vi.restoreAllMocks());
 
-test("the default network delivers the persisted Report with confirmation", async () => {
-  const f = await metricsFixture(undefined, "test", "global");
-  vi.spyOn(globalThis, "fetch").mockImplementation(f.fetcher);
-  try {
-    await f.alarm();
-    expect(f.fetcher).toHaveBeenCalledOnce();
-    expect(new Request(...f.fetcher.mock.calls[0]!).url).toBe(
-      "https://discord.example/reports?wait=true&with_components=true",
-    );
-    expect((await f.read()).delivery.pending).toBe(0);
-  } finally {
-    await f.close();
-  }
-});
-
-test("a partially drained Discord batch keeps an immediate alarm even when its deadline is unchanged", async () => {
-  const f = await metricsFixture();
-  try {
-    const now = Date.now();
-    vi.spyOn(Date, "now").mockReturnValue(now);
-    await f.alarm();
-    await f.store.run(
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        for (let i = 0; i < 6; i++)
-          yield* sql`INSERT INTO discord_outbox(id, channel, body, due) VALUES (${String(i)}, 'alerts', '{"content":"safe alert"}', ${now})`;
-        yield* sql`UPDATE discord_delivery SET pending = 6 WHERE channel = 'alerts'`;
-        yield* sql`INSERT INTO application_work(name, due) VALUES ('discord', ${now})`;
-      }),
-    );
-    expect(await f.alarm()).toBe(now + 1);
-    expect((await f.read()).delivery.pending).toBe(2);
-    await f.alarm();
-    expect((await f.read()).delivery.pending).toBe(0);
-  } finally {
-    await f.close();
-  }
-});
-
-test("text queued before Discord cards is still delivered after the upgrade", async () => {
-  const f = await metricsFixture();
-  try {
-    await f.alarm();
-    await f.store.run(
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        // Recreate the deployed predecessor with one undelivered Alert.
-        yield* sql`ALTER TABLE discord_outbox RENAME COLUMN body TO content`;
-        yield* sql`ALTER TABLE discovery_registration DROP COLUMN hidden`;
-        yield* sql`ALTER TABLE discovery_registration DROP COLUMN imessage_reason`;
-        yield* sql`DELETE FROM effect_sql_migrations WHERE migration_id >= 57`;
-        yield* sql`INSERT INTO discord_outbox(id, channel, content, due) VALUES ('queued', 'alerts', '알림: disk-nearly-full', 0)`;
-        yield* sql`UPDATE discord_delivery SET pending = 1 WHERE channel = 'alerts'`;
-      }),
-    );
-    await f.store.run(migrate);
-    await f.alarm();
-    expect(await new Request(...f.fetcher.mock.lastCall!).json()).toEqual({
-      content: "알림: disk-nearly-full",
-      allowed_mentions: { parse: [] },
-    });
-    expect((await f.read()).delivery.pending).toBe(0);
-  } finally {
-    await f.close();
-  }
-});
-
 test("staggered join failures retain their latest expiry after the earlier alarm completes", async () => {
   const f = await metricsFixture();
   try {
@@ -100,28 +33,6 @@ test("staggered join failures retain their latest expiry after the earlier alarm
     vi.spyOn(Date, "now").mockReturnValue(now + 100 * 60_000);
     await f.alarm();
     expect((await f.read()).alerts).toEqual([]);
-  } finally {
-    await f.close();
-  }
-});
-
-test("a global Discord cooldown defers both destinations", async () => {
-  const f = await metricsFixture();
-  try {
-    const now = Date.now();
-    vi.spyOn(Date, "now").mockReturnValue(now);
-    f.catalog.mockRejectedValue(new Error("unavailable"));
-    for (let i = 0; i < 3; i++) await f.register("+821012345678");
-    f.fetcher.mockResolvedValueOnce(
-      Response.json({ global: true, retry_after: 120 }, { status: 429 }),
-    );
-    await f.alarm();
-    vi.spyOn(Date, "now").mockReturnValue(now + 119_000);
-    await f.alarm();
-    expect(f.fetcher).toHaveBeenCalledOnce();
-    vi.spyOn(Date, "now").mockReturnValue(now + 120_000);
-    await f.alarm();
-    expect((await f.read()).delivery.pending).toBe(0);
   } finally {
     await f.close();
   }
@@ -212,79 +123,11 @@ test("a secondary activity read failure is correlated and missing management cre
   } finally {
     await f.close();
   }
-  const missing = await metricsFixture(undefined, "");
+  const missing = await metricsFixture("");
   try {
     expect((await missing.call("/management/metrics")).status).toBe(401);
   } finally {
     await missing.close();
-  }
-});
-
-test("concurrent Discord retry claims and a late duplicate confirmation never lose or double-decrement pending work", async () => {
-  const f = await metricsFixture();
-  let accepted!: (response: Response) => void;
-  const pending = new Promise<Response>((resolve) => {
-    accepted = resolve;
-  });
-  let began!: () => void;
-  const started = new Promise<void>((resolve) => {
-    began = resolve;
-  });
-  try {
-    const now = Date.now();
-    vi.spyOn(Date, "now").mockReturnValue(now);
-    f.catalog.mockRejectedValue(new Error("unavailable"));
-    for (let index = 0; index < 3; index++) await f.register("+821012345678");
-    f.fetcher.mockImplementationOnce(() => {
-      began();
-      return pending;
-    });
-    const first = f.store.metricsTick("first-attempt");
-    await started;
-    vi.spyOn(Date, "now").mockReturnValue(now + 31_000);
-    await Promise.all(Array.from({ length: 8 }, (_, i) => f.store.metricsTick(`retry-${i}`)));
-    expect((await f.read()).delivery.pending).toBe(0);
-    accepted(Response.json({ id: "late-acceptance" }));
-    await first;
-    expect((await f.read()).delivery.pending).toBe(0);
-    expect(f.fetcher).toHaveBeenCalledTimes(3);
-  } finally {
-    accepted(Response.json({ id: "cleanup" }));
-    await f.close();
-  }
-});
-
-test.each([{}, { retry_after: 1e308 }])(
-  "a malformed Discord cooldown %j keeps a finite retry schedule",
-  async (body) => {
-    const f = await metricsFixture();
-    try {
-      f.fetcher.mockResolvedValueOnce(Response.json(body, { status: 429 }));
-      await f.store.metricsTick("malformed-cooldown");
-      expect((await f.read()).delivery.pending).toBe(1);
-      vi.spyOn(Date, "now").mockReturnValue(Date.now() + 31_000);
-      await f.store.metricsTick("retry-malformed");
-      expect((await f.read()).delivery.pending).toBe(0);
-    } finally {
-      await f.close();
-    }
-  },
-);
-
-test("Report failure backoff survives intervening ticks and Alert delivery", async () => {
-  const f = await metricsFixture();
-  try {
-    f.activity.mockResolvedValue(new Response(null, { status: 503 }));
-    await f.store.metricsTick("report-fails");
-    const reads = f.activity.mock.calls.length;
-    await f.store.metricsTick("report-idle");
-    expect(f.activity).toHaveBeenCalledTimes(reads);
-    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 60_001);
-    f.activity.mockImplementation(f.browser);
-    await f.store.metricsTick("report-recovered");
-    expect(f.fetcher).toHaveBeenCalledOnce();
-  } finally {
-    await f.close();
   }
 });
 

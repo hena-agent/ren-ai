@@ -14,7 +14,6 @@ import { contactCause, contactLog, contactOperationId } from "./discovery/diagno
 import { intakeRequests } from "./intake/http.ts";
 import { alertRequests } from "./alerts.ts";
 import { probeMessaging } from "./messaging-health.ts";
-import { discordState, type Webhooks } from "./metrics/discord.ts";
 import { invitationAvailability } from "./social/invitation.ts";
 
 export interface CloudflareApplication {
@@ -38,21 +37,15 @@ const health = async (
   store: ApplicationStore,
   configuration: CloudflareConfiguration,
   fetcher: typeof fetch,
-  webhooks: Webhooks,
 ) => {
   const requestId = request.headers.get("X-Operation-ID")!;
   const databaseStarted = performance.now();
   let database: "ready" | "unavailable" = "ready";
-  let discord: { alerts: string; reports: string } = {
-    alerts: "unavailable",
-    reports: "unavailable",
-  };
   try {
-    discord = await store.run(
+    await store.run(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         yield* sql`SELECT 1`;
-        return yield* discordState(webhooks);
       }),
     );
   } catch (cause) {
@@ -107,11 +100,7 @@ const health = async (
   }
   return healthResponse(
     "api-app",
-    database === "ready" &&
-      executor.status === "ready" &&
-      messaging === "ready" &&
-      discord.alerts === "accepting" &&
-      discord.reports === "accepting"
+    database === "ready" && executor.status === "ready" && messaging === "ready"
       ? "ready"
       : "degraded",
     {
@@ -120,8 +109,6 @@ const health = async (
       bootstrapOnly: configuration.bootstrapOnly,
       executor,
       messaging,
-      discordAlerts: discord.alerts,
-      discordReports: discord.reports,
     },
   );
 };
@@ -162,14 +149,8 @@ export const createCloudflareApplication = async (
       ),
     );
     const configuration = cloudflareConfiguration(bindings, fetcher);
-    const webhooks = {
-      alerts: bindings.DISCORD_ALERT_WEBHOOK_URL,
-      reports: bindings.DISCORD_REPORT_WEBHOOK_URL,
-    };
     const store = await createApplicationStore(storage, {
       ...configuration.applicationStore,
-      webhooks,
-      fetcher,
       ...(bindings.ACTIVITY && {
         activity: (request: Request) =>
           bindings.ACTIVITY!.get(bindings.ACTIVITY!.idFromName("ren-ai-activity")).fetch(request),
@@ -188,7 +169,7 @@ export const createCloudflareApplication = async (
     const handle = async (request: Request) => {
       const path = new URL(request.url).pathname;
       if (path === "/health" && request.method === "GET")
-        return health(request, store, configuration, fetcher, webhooks);
+        return health(request, store, configuration, fetcher);
       if (path === "/management/invitation-availability")
         return invitationAvailability(request, store, configuration.execution.managementToken);
       if (path.startsWith("/management/state/"))

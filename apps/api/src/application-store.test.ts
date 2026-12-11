@@ -14,9 +14,6 @@ import { Miniflare } from "miniflare";
 import { expect, test } from "vitest";
 import { Schema } from "effect";
 import { contactEntries, stopRuntimes, trackRuntime } from "../test/cloudflare-test-fixture.ts";
-import { readCard } from "../test/discord.test-helper.ts";
-
-const posts = Schema.Array(Schema.Struct({ body: Schema.String, wait: Schema.String }));
 
 const workerSource = async () => {
   const buildResult = await build({
@@ -126,106 +123,6 @@ test("activity cardinality is bounded without Visit reports and concurrent repor
   }
 });
 
-test.each([false, true])(
-  "a zero Report queues once per Korea-time day and cooldown global=%s survives replacement",
-  async (global) => {
-    const persistence = await mkdtemp(join(tmpdir(), "metrics-discord-"));
-    const at = Date.now();
-    const day = koreaDay(at);
-    try {
-      let runtime = await openRuntime(persistence);
-      const response = await call(
-        runtime,
-        `/__fixture/metrics-tick?at=${at}&status=429${global ? "&global" : ""}`,
-      );
-      const first = Schema.decodeUnknownSync(posts)(await response.json());
-      expect(Number(response.headers.get("X-Metrics-Report-Due"))).toBe(
-        Date.parse(`${day}T00:00:00+09:00`),
-      );
-      expect(first).toHaveLength(1);
-      expect(first[0]!.wait).toBe("true");
-      const report = readCard(first[0]!.body);
-      expect(report.text).toContain("**방문** 0 · 7일 0");
-      expect(report.text).toContain("✅ 진행 중인 운영 알림 없음");
-      expect(report.links).toEqual([{ label: "지표", url: "https://admin.renai.im/metrics" }]);
-      expect(report.text.length).toBeLessThanOrEqual(4000);
-      await stopRuntimes();
-      runtime = await openRuntime(persistence);
-      const state = await call(runtime, `/management/metrics?from=${day}&to=${day}`, {
-        headers: { Authorization: "Bearer management-test" },
-      });
-      expect(Schema.decodeUnknownSync(Metrics)(await state.json()).delivery).toMatchObject({
-        reports: "rejected",
-        pending: 1,
-      });
-      expect(
-        await (
-          await call(
-            runtime,
-            `/__fixture/metrics-tick?at=${at + 119_000}${global ? "&alerts=1" : ""}`,
-          )
-        ).json(),
-      ).toEqual([]);
-      const retried = Schema.decodeUnknownSync(posts)(
-        await (await call(runtime, `/__fixture/metrics-tick?at=${at + 120_000}`)).json(),
-      );
-      expect(retried).toHaveLength(global ? 3 : 1);
-      expect(retried).toEqual(expect.arrayContaining([...first]));
-      expect(
-        await (await call(runtime, `/__fixture/metrics-tick?at=${at + 121_000}`)).json(),
-      ).toEqual([]);
-      await stopRuntimes();
-      runtime = await openRuntime(persistence);
-      const late = Schema.decodeUnknownSync(posts)(
-        await (await call(runtime, `/__fixture/metrics-tick?at=${at + 86_400_000}`)).json(),
-      );
-      expect(late).toHaveLength(1);
-      expect(late[0]!.body).not.toBe(first[0]!.body);
-    } finally {
-      await stopRuntimes();
-      await rm(persistence, { recursive: true, force: true });
-    }
-  },
-);
-
-test("Report failures leave Alert delivery independent and webhook cooldown survives replacement", async () => {
-  const persistence = await mkdtemp(join(tmpdir(), "metrics-isolation-"));
-  const at = Date.now();
-  try {
-    let runtime = await openRuntime(persistence);
-    const first = await call(
-      runtime,
-      `/__fixture/metrics-tick?at=${at}&status=429&alerts=1&activity=fail`,
-    );
-    expect(first.status).toBe(200);
-    expect(Schema.decodeUnknownSync(posts)(await first.json())).toHaveLength(1);
-    await stopRuntimes();
-    runtime = await openRuntime(persistence);
-    const backingOff = await call(runtime, `/__fixture/metrics-tick?at=${at + 500}&activity=fail`);
-    expect(await backingOff.json()).toEqual([]);
-    expect(backingOff.headers.get("X-Activity-Reads")).toBe("0");
-    expect(
-      await (
-        await call(runtime, `/__fixture/metrics-tick?at=${at + 119_000}&activity=fail`)
-      ).json(),
-    ).toEqual([]);
-    const delivered = Schema.decodeUnknownSync(posts)(
-      await (
-        await call(runtime, `/__fixture/metrics-tick?at=${at + 120_000}&activity=fail`)
-      ).json(),
-    );
-    expect(delivered).toHaveLength(2);
-    expect(
-      delivered.every((post) =>
-        readCard(post.body).links[0]?.url.startsWith("https://admin.renai.im/"),
-      ),
-    ).toBe(true);
-  } finally {
-    await stopRuntimes();
-    await rm(persistence, { recursive: true, force: true });
-  }
-});
-
 test("usage collection has a bounded SQL budget and unchanged history incurs no writes after replacement", async () => {
   const persistence = await mkdtemp(join(tmpdir(), "api-usage-budget-"));
   try {
@@ -235,9 +132,6 @@ test("usage collection has a bounded SQL budget and unchanged history incurs no 
         idle: Schema.Struct({ reads: Schema.Number, writes: Schema.Number }),
         small: Schema.Struct({ reads: Schema.Number, writes: Schema.Number }),
         large: Schema.Struct({ reads: Schema.Number, writes: Schema.Number }),
-        smallQueue: Schema.Struct({ reads: Schema.Number, writes: Schema.Number }),
-        largeQueue: Schema.Struct({ reads: Schema.Number, writes: Schema.Number }),
-        queuePlan: Schema.Array(Schema.Struct({ detail: Schema.String })),
         statuses: Schema.Array(Schema.Number),
         plan: Schema.Array(Schema.Struct({ detail: Schema.String })),
       }),
@@ -248,12 +142,6 @@ test("usage collection has a bounded SQL budget and unchanged history incurs no 
     expect(metrics.large.writes).toBe(0);
     expect(metrics.large.reads).toBeLessThanOrEqual(metrics.small.reads + 5);
     expect(metrics.plan.some(({ detail }) => detail.includes("metric_read"))).toBe(true);
-    expect(metrics.largeQueue.reads).toBeLessThanOrEqual(metrics.smallQueue.reads + 10);
-    expect(metrics.largeQueue.writes).toBeLessThan(50);
-    expect(metrics.queuePlan.some(({ detail }) => detail.includes("discord_channel_due"))).toBe(
-      true,
-    );
-    expect(metrics.queuePlan.every(({ detail }) => !detail.includes("TEMP B-TREE"))).toBe(true);
     const response = await call(runtime, "/__fixture/usage-budget");
     expect(response.status).toBe(200);
     const result = Schema.decodeUnknownSync(

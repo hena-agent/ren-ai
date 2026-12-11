@@ -49,20 +49,20 @@ afterEach(() => {
 
 const advance = (milliseconds: number) => vi.setSystemTime(Date.now() + milliseconds);
 
-const nextReport = () =>
+const nextStore = () =>
   Effect.runPromise(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const [row] = yield* sql<{
         due: number;
-      }>`SELECT due FROM application_work WHERE name = 'metrics-report'`;
+      }>`SELECT due FROM application_work WHERE name = 'metric-alerts'`;
       return row!.due;
     }).pipe(Effect.scoped, Effect.provide(SqliteClient.layer({ filename: state.filename }))),
   );
 
 test("idle actors keep no wake, store work never starts execution, and execution backoff keeps its work", async () => {
   const root = await mkdtemp(join(tmpdir(), "alarm-lifecycle-"));
-  // Keep the retry sequence away from the daily Report's Korea-midnight deadline.
+  // Keep the retry sequence away from the persisted Alert expiry deadline.
   vi.useFakeTimers({ toFake: ["Date"], now: Date.parse("2026-01-01T00:00:00Z") });
   let catalogFails = false;
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
@@ -131,23 +131,24 @@ test("idle actors keep no wake, store work never starts execution, and execution
   });
   try {
     await watch();
-    // SQLite migrations use their own wall clock; align the persisted Report with the fixture.
+    // Seed durable Alert expiry work so a store deadline exists without execution.
     await Effect.runPromise(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        const due = Date.parse("2025-12-31T15:00:00Z");
-        yield* sql`UPDATE metrics_report SET due = ${due} WHERE id = 1`;
-        yield* sql`UPDATE application_work SET due = ${due} WHERE name = 'metrics-report'`;
+        const due = Date.parse("2025-12-31T23:30:00Z");
+        yield* sql`INSERT INTO metric_join_failure(at) VALUES (${due})`;
+        yield* sql`INSERT INTO application_work(name, due) VALUES ('metric-alerts', ${due})
+          ON CONFLICT(name) DO UPDATE SET due = excluded.due`;
       }).pipe(Effect.scoped, Effect.provide(SqliteClient.layer({ filename: state.filename }))),
     );
     const before = Date.now();
     expect((await watch()).status).toBe(200);
-    // The persisted overdue daily Report is store work: it wakes the actor, never execution.
+    // The persisted Alert expiry is store work: it wakes the actor, never execution.
     expect(alarm).toBeLessThan(before + 1000);
     await app.alarm();
     expect(state.ticks).toBe(0);
     // No safety net: the next wake is exactly the next persisted deadline.
-    expect(alarm).toBe(await nextReport());
+    expect(alarm).toBe(await nextStore());
 
     expect((await wake()).status).toBe(202);
     expect(alarm).toBeLessThan(Date.now() + 1000);
@@ -172,7 +173,7 @@ test("idle actors keep no wake, store work never starts execution, and execution
     advance(30_000);
     await app.alarm();
     expect(state.ticks).toBe(2);
-    expect(alarm).toBe(await nextReport());
+    expect(alarm).toBe(await nextStore());
     expect(
       (
         await app.fetch(
@@ -192,7 +193,7 @@ test("idle actors keep no wake, store work never starts execution, and execution
     expect(alarm).toBeLessThan(Date.now() + 1000);
     state.duringTick = async () => {};
     await app.alarm();
-    expect(alarm).toBe(await nextReport());
+    expect(alarm).toBe(await nextStore());
 
     await wake();
     state.duringTick = async () => {
@@ -203,7 +204,7 @@ test("idle actors keep no wake, store work never starts execution, and execution
     state.duringTick = async () => {};
     advance(1_000);
     await app.alarm();
-    expect(alarm).toBe(await nextReport());
+    expect(alarm).toBe(await nextStore());
 
     await wake();
     state.fail = true;
@@ -216,7 +217,7 @@ test("idle actors keep no wake, store work never starts execution, and execution
     expect(logs.join("")).not.toContain("private-upstream");
     state.fail = false;
     await app.alarm();
-    expect(alarm).toBe(await nextReport());
+    expect(alarm).toBe(await nextStore());
     // Each actor starts the health monitor once.
     expect(ensured).toEqual(["/ensure", "/ensure"]);
   } finally {

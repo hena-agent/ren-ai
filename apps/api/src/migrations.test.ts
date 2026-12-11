@@ -51,10 +51,10 @@ test("the real registry rejects a reused migration number before running new sch
       ).toEqual([
         { migration_id: 55, name: "metrics" },
         { migration_id: 56, name: "invitations" },
-        { migration_id: 57, name: "discord_cards" },
         { migration_id: 58, name: "served_public_catalog" },
         { migration_id: 59, name: "contact_visibility" },
         { migration_id: 60, name: "imessage_reason" },
+        { migration_id: 61, name: "remove_discord_notifications" },
       ]);
     }),
   );

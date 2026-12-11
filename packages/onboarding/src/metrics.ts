@@ -92,7 +92,6 @@ export const MetricTotal = Schema.Struct({
   count: Schema.Number,
 });
 export type MetricTotal = typeof MetricTotal.Type;
-export const WebhookState = Schema.Literals(["unconfigured", "accepting", "rejected"]);
 export const Metrics = Schema.Struct({
   from: day,
   to: day,
@@ -116,6 +115,5 @@ export const Metrics = Schema.Struct({
       url: Schema.String,
     }),
   ),
-  delivery: Schema.Struct({ alerts: WebhookState, reports: WebhookState, pending: Schema.Number }),
 });
 export type Metrics = typeof Metrics.Type;

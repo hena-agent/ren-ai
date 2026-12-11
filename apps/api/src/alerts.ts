@@ -4,7 +4,7 @@ import { authorize } from "@ren-ai/transport/server";
 import { changeAlert } from "./metrics/alerts.ts";
 import type { ApplicationStore } from "./application-store.ts";
 
-/** Each change and its Discord message commit together; callers never pass private detail. */
+/** Each change commits atomically; callers never pass private detail. */
 export const applicationAlerts = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const change = (name: string, raised: boolean) =>
